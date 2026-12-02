@@ -279,6 +279,20 @@ class ExternalTests(unittest.TestCase):
         self.assertEqual(dev.workspace_key("external/app", {"external/Cargo.toml": b"[workspace]\n", "external/app/Cargo.toml": b'[package]\nworkspace = ".."\n'}), "external/Cargo.toml")
         self.assertEqual(dev.mirror_overrides("external/app", {"external/app/Cargo.toml": b'[package]\nname = "app"\n'}), {}, "a lone crate is mirrored as is")
 
+    def test_staged_workspace_prunes_members_with_crlf_line_endings(self):
+        # A CRLF workspace header must still be found: the \r before $ used to
+        # defeat the regex, so members/default-members were left unpruned.
+        lf = '[workspace]\nmembers = ["app", "other"]\n'
+        crlf = '[workspace]\r\nmembers = ["app", "other"]\r\n'
+        self.assertEqual(dev.staged_workspace(lf, ["app"]), '[workspace]\nmembers = ["app"]\n')
+        self.assertEqual(dev.staged_workspace(crlf, ["app"]), '[workspace]\r\nmembers = ["app"]\r\n')
+        both = '[workspace]\r\ndefault-members = ["app", "other"]\r\nmembers = ["app", "other"]\r\n'
+        staged = dev.staged_workspace(both, ["app"])
+        doc = dev.tomllib.loads(staged)
+        self.assertEqual(doc["workspace"]["members"], ["app"])
+        self.assertEqual(doc["workspace"]["default-members"], ["app"])
+        self.assertIn("\r\n", staged, "the manifest keeps its line endings")
+
     def test_only_globbed_rust_files_in_the_app_crate_patch(self):
         allowed = dev.patchable("external/work/app", ["src/ui/*.rs", "src/views/**/*.rs"])
         self.assertTrue(allowed("external/work/app/src/ui/list.rs"))
